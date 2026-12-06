@@ -7,12 +7,13 @@ plugins {
 
 android {
     namespace = "app.wispnotes"
-    compileSdk = 34
+    // Play refuses new apps and updates below API 36 since 31 Aug 2026.
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.wispnotes"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 3
         versionName = "0.3.0" // CI reads this for the release tag and APK name
     }
