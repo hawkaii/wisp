@@ -6,11 +6,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,6 +129,7 @@ class ShareActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SaveSheet(
     url: String,
@@ -141,6 +148,9 @@ private fun SaveSheet(
     var needLogin by remember { mutableStateOf(false) }
     /** Set when this link is already in the vault, so the sheet asks before writing a second one. */
     var duplicate by remember { mutableStateOf<SavedLink?>(null) }
+    /** Tags typed in the sheet, on top of the source and template tags. */
+    var tags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var tagText by remember { mutableStateOf("") }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val info = remember(url) { Source.detect(url) }
@@ -153,6 +163,29 @@ private fun SaveSheet(
     /** Bumped by Retry, which restarts the page read below. */
     var fetchKey by remember { mutableStateOf(0) }
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+    /** Strips the `#`, trims, and drops a tag that is already there. Returns the text still being typed. */
+    fun commitTags(raw: String): String {
+        val ended = raw.isNotEmpty() && raw.last() in " ,\n"
+        val parts = raw.split(' ', ',', '\n')
+        val complete = if (ended) parts else parts.dropLast(1)
+        if (complete.isNotEmpty()) {
+            val next = tags.toMutableList()
+            complete.forEach { token ->
+                val clean = token.trim().trimStart('#').trim()
+                if (clean.isNotEmpty() && next.none { it.equals(clean, ignoreCase = true) }) next += clean
+            }
+            tags = next
+        }
+        return if (ended) "" else parts.last()
+    }
+
+    /** The keyboard's Done key: the text has no delimiter, so it is committed whole. */
+    fun addTag(raw: String) {
+        val clean = raw.trim().trimStart('#').trim()
+        if (clean.isNotEmpty() && tags.none { it.equals(clean, ignoreCase = true) }) tags = tags + clean
+        tagText = ""
+    }
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
@@ -249,7 +282,7 @@ private fun SaveSheet(
             return
         }
         val savedTitle = title.trim().ifEmpty { preview?.title ?: fallbackTitle(url) }
-        val draft = NoteDraft(info, url, savedTitle, LocalDate.now(), caption)
+        val draft = NoteDraft(info, url, savedTitle, LocalDate.now(), caption, tags)
         // The body is rendered here, once. Extraction never rewrites `## Text` afterwards.
         val withPage = chosen.needsPage() && !withoutPage && !pageFailed
         val capture = if (withPage) Capture.of(draft, preview) else Capture.of(draft)
@@ -339,8 +372,12 @@ private fun SaveSheet(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         info.tags.forEach { WispChip("#$it") }
+                        tags.forEach { WispChip("#$it") }
                         preview?.minutes?.let { WispChip("~$it min") }
                     }
                 }
@@ -360,9 +397,17 @@ private fun SaveSheet(
                     Text("Save to Wisp", style = MaterialTheme.typography.titleMedium)
                     Text("${info.source} · ${info.type}", color = WispColors.Haze)
                     Preview(preview, loading = url.isNotBlank() && preview == null)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { info.tags.forEach { WispChip("#$it") } }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) { info.tags.forEach { WispChip("#$it") } }
                     if (templates.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Wrapped, not one squeezed Row: the last chip used to collapse to one letter per line.
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             templates.forEach { candidate ->
                                 WispChip(
                                     label = candidate.name,
@@ -389,6 +434,33 @@ private fun SaveSheet(
                                 inner()
                             },
                         )
+                    }
+                    // Tags the source cannot know: `#jobs`, `#gift`. Typed here, they join the note's tags.
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(WispColors.Ink).padding(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (tags.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    tags.forEach { tag -> TagChip(tag) { tags = tags - tag } }
+                                }
+                            }
+                            BasicTextField(
+                                value = tagText,
+                                onValueChange = { tagText = commitTags(it) },
+                                textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                                cursorBrush = SolidColor(WispColors.Pumpkin),
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { addTag(tagText) }),
+                                decorationBox = { inner ->
+                                    if (tagText.isEmpty()) Text("Add tags (#jobs)", color = WispColors.Lavender)
+                                    inner()
+                                },
+                            )
+                        }
                     }
                     if (preview?.status == "failed") {
                         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(WispColors.Ink).padding(12.dp)) {
@@ -504,6 +576,25 @@ private fun SaveSheet(
                 }
             }
         }
+    }
+}
+
+/** A tag the person typed. Tap it to take it back off. */
+@Composable
+private fun TagChip(tag: String, onRemove: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(WispColors.Purple, shape)
+            .border(2.dp, Color.Black, shape)
+            .clickable(onClickLabel = "Remove #$tag", role = Role.Button, onClick = onRemove)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("#$tag", color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Text("×", color = WispColors.Haze, style = MaterialTheme.typography.labelMedium)
     }
 }
 

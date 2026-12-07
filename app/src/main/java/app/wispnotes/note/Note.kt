@@ -10,6 +10,8 @@ data class NoteDraft(
     val saved: LocalDate,
     /** Pasted by the user when extraction cannot read the page (Instagram). `{{caption}}` for a template. */
     val caption: String = "",
+    /** Tags typed in the share sheet. The source tags alone cannot file a note under `#jobs`. */
+    val tags: List<String> = emptyList(),
 )
 
 object Note {
@@ -33,7 +35,8 @@ object Note {
      */
     fun render(d: NoteDraft, template: Template? = null, capture: Capture = Capture.of(d)): String = buildString {
         val extraTags = if (template == null) emptyList() else TemplateRender.tags(template, capture)
-        val tags = Frontmatter.mergeTags(d.info.tags, extraTags)
+        // Source tags first, then what the person typed, then the template's own: one list, no repeats.
+        val tags = Frontmatter.mergeTags(Frontmatter.mergeTags(d.info.tags, d.tags), extraTags)
 
         appendLine("---")
         appendLine("type: ${d.info.type}")

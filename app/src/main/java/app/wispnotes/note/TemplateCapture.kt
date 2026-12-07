@@ -72,7 +72,7 @@ data class Capture(
             // A caption is not the page text: it has its own variable and content waits for the page.
             caption = draft.caption,
             content = "",
-            tags = draft.info.tags,
+            tags = Frontmatter.mergeTags(draft.info.tags, draft.tags),
         )
 
         /** The draft plus what the page already gave, for a template rendered at save time. */
