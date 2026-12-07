@@ -21,6 +21,7 @@ object Extractors {
     private const val YOUTUBE_IOS_VERSION = "20.10.3"
     private const val FACEBOOK_UA = "facebookexternalhit/1.1"
     private val browser = mapOf("User-Agent" to BROWSER_UA, "Cookie" to "CONSENT=YES+1")
+    private val URL = Regex("""https?://\S+""")
 
     /** Never throws: any failure is an empty result, which the note records as `extracted: failed`. */
     fun extract(url: String, fetch: Fetch): Extracted = extract(url, fetch, { _, _, _ -> null })
@@ -216,10 +217,17 @@ object Extractors {
         val o = JSONObject(json ?: return Extracted())
         val tweet = Jsoup.parse(o.optString("html")).selectFirst("blockquote p")?.text()?.trim()?.ifEmpty { null }
         val author = o.str("author_name")
+        // A tweet whose whole text is a link has no words of its own: name it by its author, not
+        // by the URL. This is the hiring-post case: the tweet is a t.co link and nothing else.
+        val linkOnly = tweet != null && tweet.replace(URL, "").isBlank()
         return Extracted(
-            title = tweet?.let { (author?.let { a -> "$a: " } ?: "") + it.take(80) },
+            title = when {
+                tweet == null -> null
+                linkOnly -> author
+                else -> (author?.let { a -> "$a: " } ?: "") + tweet.take(80)
+            },
             author = author,
-            minutes = tweet?.let(::readingMinutes),
+            minutes = if (linkOnly) null else tweet?.let(::readingMinutes),
             text = tweet,
         )
     }

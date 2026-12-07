@@ -63,6 +63,7 @@ import app.wispnotes.note.Frontmatter
 import app.wispnotes.note.Note
 import app.wispnotes.note.NoteDraft
 import app.wispnotes.note.Source
+import app.wispnotes.note.Tags
 import app.wispnotes.note.Template
 import app.wispnotes.note.TemplatePick
 import app.wispnotes.reader.MetaSettings
@@ -107,7 +108,13 @@ class ShareActivity : ComponentActivity() {
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
         val rawUrl = Source.extractUrl(text)
         val url = rawUrl?.let(Source::cleanUrl).orEmpty()
-        val sharedText = text.replace(rawUrl ?: "", "").trim()
+        // Only the words beside the link. A share that is a bare link leaves nothing, so the page's
+        // own title wins instead of a URL becoming the note name.
+        val sharedText = text.replace(Regex("""https?://\S+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .trim(':', '-', '—', '|')
+            .trim()
         val title = subject.ifBlank { sharedText }
         val repo: VaultRepository = SafVaultRepository(this)
 
@@ -164,26 +171,18 @@ private fun SaveSheet(
     var fetchKey by remember { mutableStateOf(0) }
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
-    /** Strips the `#`, trims, and drops a tag that is already there. Returns the text still being typed. */
+    /** Strips the `#` and drops a tag that is already there. Returns the text still being typed. */
     fun commitTags(raw: String): String {
         val ended = raw.isNotEmpty() && raw.last() in " ,\n"
         val parts = raw.split(' ', ',', '\n')
         val complete = if (ended) parts else parts.dropLast(1)
-        if (complete.isNotEmpty()) {
-            val next = tags.toMutableList()
-            complete.forEach { token ->
-                val clean = token.trim().trimStart('#').trim()
-                if (clean.isNotEmpty() && next.none { it.equals(clean, ignoreCase = true) }) next += clean
-            }
-            tags = next
-        }
+        complete.forEach { token -> tags = Tags.add(tags, token) }
         return if (ended) "" else parts.last()
     }
 
-    /** The keyboard's Done key: the text has no delimiter, so it is committed whole. */
+    /** The keyboard's Done key, and the Save button: both commit the word as typed. */
     fun addTag(raw: String) {
-        val clean = raw.trim().trimStart('#').trim()
-        if (clean.isNotEmpty() && tags.none { it.equals(clean, ignoreCase = true) }) tags = tags + clean
+        tags = Tags.add(tags, raw)
         tagText = ""
     }
 
@@ -239,6 +238,8 @@ private fun SaveSheet(
 
     // One save path for every button; only the copy path skips the duplicate check.
     suspend fun save(allowCopy: Boolean, withoutPage: Boolean = false) {
+        // A tag still in the box is a tag: Save commits it too, not only space and the Done key.
+        if (tagText.isNotBlank()) addTag(tagText)
         saving = true
         status = null
         duplicate = null

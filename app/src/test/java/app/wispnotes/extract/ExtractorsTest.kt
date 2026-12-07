@@ -78,6 +78,13 @@ class ExtractorsTest {
         assertEquals("just setting up my twttr", t.text)
     }
 
+    @Test fun linkOnlyTweetIsNamedByItsAuthor() {
+        val t = Extractors.x(fixture("x_oembed_link.json"))
+        assertEquals("Niket Raj Dwivedi", t.title)
+        assertEquals("Niket Raj Dwivedi", t.author)
+        assertEquals("https://t.co/TJnQPwG9v3", t.text)
+    }
+
     @Test fun reddit() {
         val r = Extractors.reddit(fixture("reddit.json"))
         assertEquals("Why I moved my app to Compose", r.title)
