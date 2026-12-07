@@ -5,8 +5,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Tags typed in the share sheet must reach the note and the template, once each. */
+/** Tags typed in the share sheet: the words, and their way into the note. */
 class TagsTest {
+    @Test fun cleansWhatIsTyped() {
+        assertEquals("jobs", Tags.clean("#jobs"))
+        assertEquals("jobs", Tags.clean("  ##jobs  "))
+        assertEquals("to-read", Tags.clean(" #to-read "))
+        assertEquals(null, Tags.clean("   "))
+        assertEquals(null, Tags.clean("#"))
+    }
+
+    @Test fun neverAddsTheSameTagTwice() {
+        val once = Tags.add(emptyList(), "#jobs")
+        assertEquals(listOf("jobs"), once)
+        assertEquals(listOf("jobs", "gift"), Tags.add(once, "gift"))
+        assertEquals(listOf("jobs", "gift"), Tags.add(once, "Jobs"))
+        assertEquals(listOf("jobs", "gift"), Tags.add(once, "#JOBS"))
+        assertEquals(once, Tags.add(once, ""))
+    }
+
     private val url = "https://x.com/u/status/1"
 
     private fun draft(tags: List<String>) =
