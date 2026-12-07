@@ -18,10 +18,11 @@ class TagsTest {
     @Test fun neverAddsTheSameTagTwice() {
         val once = Tags.add(emptyList(), "#jobs")
         assertEquals(listOf("jobs"), once)
-        assertEquals(listOf("jobs", "gift"), Tags.add(once, "gift"))
-        assertEquals(listOf("jobs", "gift"), Tags.add(once, "Jobs"))
-        assertEquals(listOf("jobs", "gift"), Tags.add(once, "#JOBS"))
-        assertEquals(once, Tags.add(once, ""))
+        val twice = Tags.add(once, "gift")
+        assertEquals(listOf("jobs", "gift"), twice)
+        assertEquals(listOf("jobs", "gift"), Tags.add(twice, "Jobs"))
+        assertEquals(listOf("jobs", "gift"), Tags.add(twice, "#JOBS"))
+        assertEquals(twice, Tags.add(twice, ""))
     }
 
     private val url = "https://x.com/u/status/1"
